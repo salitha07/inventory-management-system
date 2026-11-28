@@ -19,6 +19,7 @@ public class DashboardRepository {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
     }
 
+    // Today's completed sales
     public BigDecimal getTodaySales() {
         String sql = """
                 SELECT COALESCE(SUM(total), 0)
@@ -31,6 +32,7 @@ public class DashboardRepository {
         return jdbcTemplate.queryForObject(sql, BigDecimal.class);
     }
 
+    // Current month's completed sales
     public BigDecimal getMonthlySales() {
         String sql = """
                 SELECT COALESCE(SUM(total), 0)
@@ -44,14 +46,28 @@ public class DashboardRepository {
         return jdbcTemplate.queryForObject(sql, BigDecimal.class);
     }
 
+    // Total products
     public long getTotalProducts() {
         Long count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM products",
                 Long.class
         );
+
         return count != null ? count : 0L;
     }
 
+    // Total received purchase value
+    public BigDecimal getPurchaseSummary() {
+        String sql = """
+                SELECT COALESCE(SUM(total), 0)
+                FROM purchases
+                WHERE status = 'RECEIVED'
+                """;
+
+        return jdbcTemplate.queryForObject(sql, BigDecimal.class);
+    }
+
+    // Total products at or below reorder level
     public long getLowStockCount() {
         String sql = """
                 SELECT COUNT(*)
@@ -63,19 +79,35 @@ public class DashboardRepository {
                 """;
 
         Long count = jdbcTemplate.queryForObject(sql, Long.class);
+
         return count != null ? count : 0L;
     }
 
+    // Low stock alerts ordered by severity, then product name
     public List<LowStockAlertResponse> getLowStockProducts() {
         String sql = """
-                SELECT p.id, p.product_name, p.product_code,
-                       s.quantity, s.reorder_level
+                SELECT p.id,
+                       p.product_name,
+                       p.product_code,
+                       s.quantity,
+                       s.reorder_level,
+                       CASE
+                           WHEN s.quantity = 0 THEN 'OUT_OF_STOCK'
+                           WHEN s.quantity < s.reorder_level THEN 'LOW_STOCK'
+                           WHEN s.quantity = s.reorder_level THEN 'REORDER_LEVEL'
+                       END AS alert_status
                 FROM products p
                 JOIN inventory_stock s ON s.product_id = p.id
                 WHERE p.active = TRUE
                   AND s.reorder_level IS NOT NULL
                   AND s.quantity <= s.reorder_level
-                ORDER BY p.product_name ASC
+                ORDER BY
+                    CASE
+                        WHEN s.quantity = 0 THEN 1
+                        WHEN s.quantity < s.reorder_level THEN 2
+                        WHEN s.quantity = s.reorder_level THEN 3
+                    END ASC,
+                    p.product_name ASC
                 """;
 
         return jdbcTemplate.query(sql, (rs, rowNum) ->
@@ -84,27 +116,64 @@ public class DashboardRepository {
                         rs.getString("product_name"),
                         rs.getString("product_code"),
                         rs.getInt("quantity"),
-                        rs.getInt("reorder_level")
+                        rs.getInt("reorder_level"),
+                        rs.getString("alert_status")
                 )
         );
     }
 
-    public List<RecentActivityResponse> getRecentSales() {
+    // Recent sales, purchases and stock movements
+    public List<RecentActivityResponse> getRecentActivities() {
         String sql = """
-                SELECT id, sale_number, status, total, sale_date
-                FROM sales
-                ORDER BY sale_date DESC, id DESC
+                SELECT id,
+                       activity_type,
+                       reference_number,
+                       description,
+                       amount,
+                       activity_date
+                FROM (
+                    SELECT id,
+                           'SALE' AS activity_type,
+                           sale_number AS reference_number,
+                           'Sale status: ' || status AS description,
+                           total AS amount,
+                           sale_date::TIMESTAMPTZ AS activity_date
+                    FROM sales
+
+                    UNION ALL
+
+                    SELECT id,
+                           'PURCHASE' AS activity_type,
+                           purchase_number AS reference_number,
+                           'Purchase status: ' || status AS description,
+                           total AS amount,
+                           purchase_date::TIMESTAMPTZ AS activity_date
+                    FROM purchases
+
+                    UNION ALL
+
+                    SELECT id,
+                           'STOCK_MOVEMENT' AS activity_type,
+                           reference_type ||
+                               COALESCE(' #' || reference_id::TEXT, '')
+                               AS reference_number,
+                           movement_type || ': ' || reason AS description,
+                           NULL::NUMERIC AS amount,
+                           created_at::TIMESTAMPTZ AS activity_date
+                    FROM stock_movements
+                ) activities
+                ORDER BY activity_date DESC, id DESC
                 LIMIT 10
                 """;
 
         return jdbcTemplate.query(sql, (rs, rowNum) ->
                 new RecentActivityResponse(
                         rs.getLong("id"),
-                        "SALE",
-                        rs.getString("sale_number"),
-                        "Sale status: " + rs.getString("status"),
-                        rs.getBigDecimal("total"),
-                        rs.getTimestamp("sale_date").toInstant()
+                        rs.getString("activity_type"),
+                        rs.getString("reference_number"),
+                        rs.getString("description"),
+                        rs.getBigDecimal("amount"),
+                        rs.getTimestamp("activity_date").toInstant()
                 )
         );
     }

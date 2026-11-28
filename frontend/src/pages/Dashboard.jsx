@@ -1,5 +1,7 @@
-﻿import { useEffect, useState } from "react";
+﻿
+import { useEffect, useState } from "react";
 import "./Dashboard.css";
+
 import {
   getDashboardSummary,
   getLowStockAlerts,
@@ -26,54 +28,151 @@ const formatCurrency = (value) => {
 const formatDate = (value) => {
   if (!value) return "—";
 
-  return new Date(value).toLocaleString("en-LK", {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return date.toLocaleString("en-LK", {
     dateStyle: "medium",
     timeStyle: "short",
   });
 };
 
+const formatNumber = (value) => {
+  if (value === null || value === undefined) return "—";
+
+  return Number(value).toLocaleString("en-LK");
+};
+
+const getStatusClass = (status) => {
+  switch (status) {
+    case "OUT_OF_STOCK":
+      return "out-of-stock";
+
+    case "LOW_STOCK":
+      return "low-stock";
+
+    case "REORDER_LEVEL":
+      return "reorder-level";
+
+    default:
+      return "unknown-status";
+  }
+};
+
+const getStatusLabel = (status) => {
+  switch (status) {
+    case "OUT_OF_STOCK":
+      return "Out of Stock";
+
+    case "LOW_STOCK":
+      return "Low Stock";
+
+    case "REORDER_LEVEL":
+      return "Reorder Level";
+
+    default:
+      return status || "Unknown";
+  }
+};
+
 function Dashboard() {
   const [summary, setSummary] = useState(initialSummary);
-  const [recentSales, setRecentSales] = useState([]);
+  const [recentActivities, setRecentActivities] = useState([]);
+  const [lowStockAlerts, setLowStockAlerts] = useState([]);
+
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [activityLoading, setActivityLoading] = useState(true);
+  const [lowStockLoading, setLowStockLoading] = useState(true);
+
   const [summaryError, setSummaryError] = useState("");
   const [activityError, setActivityError] = useState("");
-  const [lowStockUnavailable, setLowStockUnavailable] = useState(false);
+  const [lowStockError, setLowStockError] = useState("");
 
   useEffect(() => {
+    let isMounted = true;
+
     const loadDashboard = async () => {
+      // Load dashboard summary
       try {
         const data = await getDashboardSummary();
-        setSummary(data);
+
+        if (isMounted) {
+          setSummary({
+            ...initialSummary,
+            ...(data || {}),
+          });
+          setSummaryError("");
+        }
       } catch (error) {
         console.error("Dashboard summary error:", error);
-        setSummaryError("Unable to load dashboard summary.");
+
+        if (isMounted) {
+          setSummaryError("Unable to load dashboard summary.");
+        }
       } finally {
-        setSummaryLoading(false);
+        if (isMounted) {
+          setSummaryLoading(false);
+        }
       }
 
+      // Load combined recent activities
       try {
         const activities = await getRecentActivity();
-        setRecentSales(Array.isArray(activities) ? activities : []);
+
+        if (isMounted) {
+          setRecentActivities(
+            Array.isArray(activities) ? activities : []
+          );
+          setActivityError("");
+        }
       } catch (error) {
         console.error("Recent activity error:", error);
-        setActivityError("Unable to load recent sales.");
+
+        if (isMounted) {
+          setActivityError("Unable to load recent activity.");
+        }
       } finally {
-        setActivityLoading(false);
+        if (isMounted) {
+          setActivityLoading(false);
+        }
       }
 
+      // Load low-stock alerts
       try {
-        await getLowStockAlerts();
+        const alerts = await getLowStockAlerts();
+
+        if (isMounted) {
+          setLowStockAlerts(Array.isArray(alerts) ? alerts : []);
+          setLowStockError("");
+        }
       } catch (error) {
         console.error("Low-stock alerts unavailable:", error);
-        setLowStockUnavailable(true);
+
+        if (isMounted) {
+          setLowStockAlerts([]);
+
+          setLowStockError(
+            error.response?.status === 503
+              ? "Inventory data is currently unavailable because the inventory migration is not active yet."
+              : "Unable to load low-stock alerts."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setLowStockLoading(false);
+        }
       }
     };
 
     loadDashboard();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
+  // Dashboard summary cards
   const summaryCards = [
     {
       title: "Today's Sales",
@@ -92,106 +191,182 @@ function Dashboard() {
     {
       title: "Purchase Summary",
       value: formatCurrency(summary.purchaseSummary),
-      description: "Purchases this month",
+      description: "Received purchases (all time)",
       icon: "P",
       color: "orange",
     },
     {
       title: "Total Products",
-      value:
-        summary.totalProducts === null
-          ? "—"
-          : summary.totalProducts.toLocaleString(),
+      value: formatNumber(summary.totalProducts),
       description: "Products in inventory",
       icon: "T",
       color: "green",
     },
     {
       title: "Low Stock Items",
-      value:
-        summary.lowStockCount === null
-          ? "—"
-          : summary.lowStockCount.toLocaleString(),
+      value: formatNumber(summary.lowStockCount),
       description: "Products requiring attention",
       icon: "!",
       color: "red",
     },
   ];
 
+  // Recent activity sections
   const activitySections = [
     {
       title: "Recent Sales",
       subtitle: "Latest sales transactions",
       icon: "$",
       type: "sales",
+      activityType: "SALE",
     },
     {
       title: "Recent Purchases",
       subtitle: "Latest purchase records",
       icon: "P",
       type: "purchases",
+      activityType: "PURCHASE",
     },
     {
       title: "Stock Movements",
       subtitle: "Latest inventory movements",
       icon: "↔",
       type: "stock",
+      activityType: "STOCK_MOVEMENT",
     },
   ];
 
+  // Render recent activities by type
   const renderActivity = (section) => {
-    if (section.type === "sales") {
-      if (activityLoading) {
-        return <div className="empty-state"><p>Loading recent sales...</p></div>;
-      }
-
-      if (activityError) {
-        return <div className="empty-state"><p>{activityError}</p></div>;
-      }
-
-      if (recentSales.length === 0) {
-        return (
-          <div className="empty-state">
-            <p>No recent sales</p>
-            <span>Sales records will appear here when available.</span>
-          </div>
-        );
-      }
-
+    if (activityLoading) {
       return (
-        <div className="dashboard-activity-list">
-          {recentSales.map((activity) => (
-            <div className="dashboard-activity-item" key={activity.id}>
-              <div>
-                <strong>{activity.referenceNumber || "Sale"}</strong>
-                <p>{activity.description || "Sales transaction"}</p>
-                <span>{formatDate(activity.activityDate)}</span>
-              </div>
-              <strong>{formatCurrency(activity.amount)}</strong>
-            </div>
-          ))}
+        <div className="empty-state">
+          <p>Loading recent activity...</p>
+        </div>
+      );
+    }
+
+    if (activityError) {
+      return (
+        <div className="empty-state">
+          <p>{activityError}</p>
+        </div>
+      );
+    }
+
+    const filteredActivities = recentActivities.filter(
+      (activity) => activity.activityType === section.activityType
+    );
+
+    if (filteredActivities.length === 0) {
+      return (
+        <div className="empty-state">
+          <p>No recent {section.type === "stock" ? "stock movements" : section.type}.</p>
+          <span>Records will appear here when available.</span>
         </div>
       );
     }
 
     return (
-      <div className="empty-state">
-        <p>Currently unavailable</p>
-        <span>
-          {section.type === "purchases"
-            ? "Purchase module integration is not available yet."
-            : "Inventory integration is not available yet."}
-        </span>
+      <div className="dashboard-activity-list">
+        {filteredActivities.map((activity) => (
+          <div
+            className="dashboard-activity-item"
+            key={`${activity.activityType}-${activity.id}`}
+          >
+            <div>
+              <strong>
+                {activity.referenceNumber || section.title}
+              </strong>
+
+              <p>
+                {activity.description || "Activity recorded"}
+              </p>
+
+              <span>{formatDate(activity.activityDate)}</span>
+            </div>
+
+            {activity.amount !== null &&
+              activity.amount !== undefined && (
+                <strong>{formatCurrency(activity.amount)}</strong>
+              )}
+          </div>
+        ))}
       </div>
     );
   };
 
+  // Render low-stock alerts
+  const renderLowStockContent = () => {
+    if (lowStockLoading) {
+      return (
+        <tr>
+          <td colSpan="5" className="table-empty-state">
+            <strong>Loading low-stock alerts...</strong>
+            <span>Checking inventory data.</span>
+          </td>
+        </tr>
+      );
+    }
+
+    if (lowStockError) {
+      return (
+        <tr>
+          <td colSpan="5" className="table-empty-state">
+            <strong>Low-stock alerts unavailable</strong>
+            <span>{lowStockError}</span>
+          </td>
+        </tr>
+      );
+    }
+
+    if (lowStockAlerts.length === 0) {
+      return (
+        <tr>
+          <td colSpan="5" className="table-empty-state">
+            <strong>No low-stock alerts</strong>
+            <span>
+              No products currently require inventory attention.
+            </span>
+          </td>
+        </tr>
+      );
+    }
+
+    return lowStockAlerts.map((product) => (
+      <tr key={product.productId}>
+        <td className="alert-product-name">
+          {product.productName || "Unnamed Product"}
+        </td>
+
+        <td>{product.sku || "—"}</td>
+
+        <td>{formatNumber(product.currentQuantity)}</td>
+
+        <td>{formatNumber(product.reorderLevel)}</td>
+
+        <td>
+          <span
+            className={`alert-status ${getStatusClass(
+              product.alertStatus
+            )}`}
+          >
+            {getStatusLabel(product.alertStatus)}
+          </span>
+        </td>
+      </tr>
+    ));
+  };
+
   return (
     <div className="dashboard-page">
+      {/* Dashboard heading */}
       <div className="dashboard-heading">
         <div>
           <p className="dashboard-eyebrow">OVERVIEW</p>
+
           <h1>Dashboard</h1>
+
           <p className="dashboard-description">
             Monitor your business performance and inventory activities.
           </p>
@@ -203,6 +378,7 @@ function Dashboard() {
         </div>
       </div>
 
+      {/* Business summary */}
       <section className="summary-section">
         <div className="section-heading">
           <div>
@@ -212,7 +388,9 @@ function Dashboard() {
         </div>
 
         {summaryError && (
-          <p role="alert">{summaryError}</p>
+          <p className="dashboard-error" role="alert">
+            {summaryError}
+          </p>
         )}
 
         <div className="summary-grid">
@@ -222,19 +400,25 @@ function Dashboard() {
                 <span className={`summary-icon ${card.color}`}>
                   {card.icon}
                 </span>
+
                 <span className="summary-menu">...</span>
               </div>
 
               <p className="summary-title">{card.title}</p>
+
               <h3 className="summary-value">
                 {summaryLoading ? "Loading..." : card.value}
               </h3>
-              <p className="summary-description">{card.description}</p>
+
+              <p className="summary-description">
+                {card.description}
+              </p>
             </article>
           ))}
         </div>
       </section>
 
+      {/* Recent activity */}
       <section className="activity-section">
         <div className="section-heading">
           <div>
@@ -247,7 +431,10 @@ function Dashboard() {
           {activitySections.map((section) => (
             <article className="activity-card" key={section.title}>
               <div className="activity-card-heading">
-                <div className="activity-icon">{section.icon}</div>
+                <div className="activity-icon">
+                  {section.icon}
+                </div>
+
                 <div>
                   <h3>{section.title}</h3>
                   <p>{section.subtitle}</p>
@@ -260,6 +447,7 @@ function Dashboard() {
         </div>
       </section>
 
+      {/* Low-stock alerts */}
       <section className="alerts-section">
         <div className="section-heading">
           <div>
@@ -282,26 +470,12 @@ function Dashboard() {
               </tr>
             </thead>
 
-            <tbody>
-              <tr>
-                <td colSpan="5" className="table-empty-state">
-                  <strong>
-                    {lowStockUnavailable
-                      ? "Low-stock alerts unavailable"
-                      : "Loading low-stock alerts..."}
-                  </strong>
-                  <span>
-                    {lowStockUnavailable
-                      ? "Inventory migration is not active yet."
-                      : "Checking inventory data."}
-                  </span>
-                </td>
-              </tr>
-            </tbody>
+            <tbody>{renderLowStockContent()}</tbody>
           </table>
         </div>
       </section>
 
+      {/* Footer */}
       <footer className="dashboard-footer">
         Bajaj Inventory Management System
         <span>Dashboard Module</span>
