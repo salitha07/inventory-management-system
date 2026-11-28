@@ -3,6 +3,15 @@ import api from "./api";
 
 const PRODUCT_URL = "/api/v1/products";
 
+// Search products (named export for POS.jsx)
+export const searchProducts = async (query, limit = 20) => {
+  const response = await api.get(PRODUCT_URL, {
+    params: { search: query, size: limit },
+  });
+
+  return response.data;
+};
+
 const productService = {
   // Get all products with search, filters and pagination
   getAllProducts: async (params = {}) => {
@@ -17,12 +26,7 @@ const productService = {
   },
 
   // Search products
-  searchProducts: async (query, limit = 20) => {
-    const response = await api.get(PRODUCT_URL, {
-      params: { search: query, size: limit },
-    });
-    return response.data;
-  },
+  searchProducts,
 
   // Create a new product
   createProduct: async (productData) => {
