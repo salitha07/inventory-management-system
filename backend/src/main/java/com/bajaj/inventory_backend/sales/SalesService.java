@@ -4,11 +4,13 @@ import com.bajaj.inventory_backend.common.exception.InsufficientStockException;
 import com.bajaj.inventory_backend.common.exception.ProductNotFoundException;
 import com.bajaj.inventory_backend.entity.User;
 import com.bajaj.inventory_backend.inventory.entity.StockMovementType;
+import com.bajaj.inventory_backend.inventory.service.ExchangeReplacementInventoryService;
 import com.bajaj.inventory_backend.inventory.service.InventoryService;
 import com.bajaj.inventory_backend.product.dto.ProductPriceDetails;
 import com.bajaj.inventory_backend.product.service.DefaultProductCatalogService;
 import com.bajaj.inventory_backend.product.service.ProductCatalogService;
 import com.bajaj.inventory_backend.repository.UserRepository;
+import com.bajaj.inventory_backend.returns.ExchangeAccountingCalculator;
 import com.bajaj.inventory_backend.sales.dto.ReceiptResponse;
 import com.bajaj.inventory_backend.sales.dto.SaleCreateRequest;
 import com.bajaj.inventory_backend.sales.dto.SaleItemRequest;
@@ -34,6 +36,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -61,6 +64,7 @@ public class SalesService {
     private final SalesRepository salesRepository;
     private final CheckoutValidator checkoutValidator;
     private final InventoryService inventoryService;
+    private final ExchangeReplacementInventoryService exchangeReplacementInventoryService;
     private final ProductCatalogService productCatalogService;
     private final UserRepository userRepository;
     private final ConcurrentMap<String, AtomicLong> monthlySequenceMap = new ConcurrentHashMap<>();
@@ -70,12 +74,23 @@ public class SalesService {
                         @Autowired(required = false) CheckoutValidator checkoutValidator,
                         @Autowired(required = false) InventoryService inventoryService,
                         @Autowired(required = false) ProductCatalogService productCatalogService,
-                        @Autowired(required = false) UserRepository userRepository) {
+                        @Autowired(required = false) UserRepository userRepository,
+                        @Autowired(required = false)
+                        ExchangeReplacementInventoryService exchangeReplacementInventoryService) {
         this.salesRepository = salesRepository;
         this.checkoutValidator = checkoutValidator != null ? checkoutValidator : new CheckoutValidator();
         this.inventoryService = inventoryService;
+        this.exchangeReplacementInventoryService = exchangeReplacementInventoryService;
         this.productCatalogService = productCatalogService != null ? productCatalogService : new DefaultProductCatalogService();
         this.userRepository = userRepository;
+    }
+
+    public SalesService(SalesRepository salesRepository,
+                        CheckoutValidator checkoutValidator,
+                        InventoryService inventoryService,
+                        ProductCatalogService productCatalogService,
+                        UserRepository userRepository) {
+        this(salesRepository, checkoutValidator, inventoryService, productCatalogService, userRepository, null);
     }
 
     public SalesService(SalesRepository salesRepository,
@@ -183,6 +198,15 @@ public class SalesService {
         sale.setDiscount(discount);
         sale.setTotal(total);
         sale.setPaymentMethod(request.getPaymentMethod());
+        sale.setAmountTendered(amountTendered);
+        sale.setChangeDue(changeDue);
+        sale.setPaymentReference(
+                request.getPaymentReference() == null
+                        ? null
+                        : request.getPaymentReference().trim().isEmpty()
+                                ? null
+                                : request.getPaymentReference().trim()
+        );
         sale.setCreatedBy(cashier);
 
         // 9. Save SaleItem line items with frozen selling price and cost snapshots
@@ -296,6 +320,178 @@ public class SalesService {
     )
     public SaleResponse processCheckout(SaleCreateRequest request) {
         return processCheckout(request, (User) null);
+    }
+
+    /**
+     * Creates a replacement sale and deducts its stock without changing normal POS checkout behavior.
+     */
+    @Transactional(
+            propagation = Propagation.REQUIRED,
+            isolation = Isolation.READ_COMMITTED,
+            rollbackFor = Exception.class
+    )
+    public Sale createExchangeReplacementSale(
+            Long customerId,
+            List<SaleItemRequest> replacementItems,
+            BigDecimal originalSaleCredit,
+            PaymentMethod customerPaymentMethod,
+            BigDecimal amountTendered,
+            String paymentReference,
+            User cashier
+    ) {
+        if (replacementItems == null || replacementItems.isEmpty()) {
+            throw new InvalidCheckoutException(
+                    "Replacement sale must contain at least one item");
+        }
+        if (originalSaleCredit == null
+                || originalSaleCredit.scale() > 2
+                || originalSaleCredit.signum() < 0) {
+            throw new InvalidCheckoutException(
+                    "Original sale credit is invalid");
+        }
+
+        HashSet<Long> productIds = new HashSet<>();
+        List<ItemComputation> computations = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+
+        for (SaleItemRequest itemRequest : replacementItems) {
+            if (itemRequest == null
+                    || itemRequest.getProductId() == null
+                    || itemRequest.getProductId() <= 0
+                    || itemRequest.getQuantity() == null
+                    || itemRequest.getQuantity() <= 0) {
+                throw new InvalidCheckoutException(
+                        "Replacement item product ID and quantity are required");
+            }
+            if (!productIds.add(itemRequest.getProductId())) {
+                throw new InvalidCheckoutException(
+                        "Duplicate replacement product ID " + itemRequest.getProductId());
+            }
+
+            ProductPriceDetails product =
+                    productCatalogService.getProductDetails(itemRequest.getProductId());
+            if (product == null || !product.active()) {
+                throw new ProductNotFoundException(itemRequest.getProductId());
+            }
+
+            BigDecimal unitPrice =
+                    product.sellingPrice().setScale(2, RoundingMode.HALF_UP);
+            BigDecimal lineTotal = unitPrice
+                    .multiply(BigDecimal.valueOf(itemRequest.getQuantity()))
+                    .setScale(2, RoundingMode.HALF_UP);
+            subtotal = subtotal.add(lineTotal);
+            computations.add(new ItemComputation(itemRequest, product, unitPrice, lineTotal));
+        }
+
+        subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
+
+        ExchangeAccountingCalculator.Settlement accounting =
+                ExchangeAccountingCalculator.calculate(
+                        originalSaleCredit.setScale(2, RoundingMode.HALF_UP),
+                        subtotal
+                );
+
+        PaymentMethod replacementPaymentMethod = null;
+        BigDecimal replacementAmountTendered = null;
+        BigDecimal replacementChangeDue = null;
+
+        if (accounting.customerAmountPaid().signum() > 0) {
+            if (customerPaymentMethod == null) {
+                throw new InvalidCheckoutException(
+                        "Customer payment method is required for a positive exchange difference");
+            }
+            if (customerPaymentMethod == PaymentMethod.CREDIT) {
+                throw new InvalidCheckoutException(
+                        "CREDIT is not allowed as replacement-sale customer payment");
+            }
+            replacementPaymentMethod = customerPaymentMethod;
+
+            if (customerPaymentMethod == PaymentMethod.CASH) {
+                if (paymentReference != null
+                        && !paymentReference.trim().isEmpty()) {
+                    throw new InvalidCheckoutException(
+                            "Payment reference is not allowed for CASH exchange payments");
+                }
+                if (amountTendered == null
+                        || amountTendered.scale() > 2
+                        || amountTendered.signum() < 0
+                        || amountTendered.compareTo(accounting.customerAmountPaid()) < 0) {
+                    throw new InvalidCheckoutException(
+                            "Cash tendered must cover the customer exchange difference");
+                }
+                replacementAmountTendered =
+                        amountTendered.setScale(2, RoundingMode.HALF_UP);
+                replacementChangeDue = replacementAmountTendered
+                        .subtract(accounting.customerAmountPaid())
+                        .setScale(2, RoundingMode.HALF_UP);
+            } else if (amountTendered != null) {
+                throw new InvalidCheckoutException(
+                        "Amount tendered is allowed only for CASH exchange payment");
+            }
+        } else if (customerPaymentMethod != null
+                || amountTendered != null
+                || paymentReference != null) {
+            throw new InvalidCheckoutException(
+                    "Equal or lower value exchanges cannot contain customer payment details");
+        }
+
+        if (exchangeReplacementInventoryService == null) {
+            throw new IllegalStateException(
+                    "Exchange replacement inventory service is not configured");
+        }
+        exchangeReplacementInventoryService.validateStockAvailability(replacementItems);
+
+        User resolvedCashier = cashier;
+        if (resolvedCashier == null) {
+            resolvedCashier = resolveCashierFromSecurityContext();
+        }
+
+        String saleNumber = generateNextSaleNumber();
+        Sale sale = new Sale();
+        sale.setSaleNumber(saleNumber);
+        sale.setCustomerId(customerId);
+        sale.setSaleDate(Instant.now());
+        sale.setStatus(SaleStatus.COMPLETED);
+        sale.setSubtotal(subtotal);
+        sale.setDiscount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        sale.setTotal(subtotal);
+        sale.setPaymentMethod(replacementPaymentMethod);
+        sale.setAmountTendered(replacementAmountTendered);
+        sale.setChangeDue(replacementChangeDue);
+        sale.setPaymentReference(
+                paymentReference == null
+                        ? null
+                        : paymentReference.trim().isEmpty()
+                                ? null
+                                : paymentReference.trim()
+        );
+        sale.setExchangeReplacement(true);
+        sale.setCreatedBy(resolvedCashier);
+
+        for (ItemComputation computation : computations) {
+            BigDecimal unitCost = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            if (inventoryService != null) {
+                BigDecimal fetchedCost =
+                        inventoryService.getCurrentUnitCost(computation.itemReq.getProductId());
+                if (fetchedCost != null) {
+                    unitCost = fetchedCost.setScale(2, RoundingMode.HALF_UP);
+                }
+            }
+
+            SaleItem saleItem = new SaleItem(
+                    sale,
+                    computation.itemReq.getProductId(),
+                    computation.itemReq.getQuantity(),
+                    computation.unitPrice,
+                    unitCost,
+                    computation.lineTotal
+            );
+            sale.addItem(saleItem);
+        }
+
+        Sale savedSale = salesRepository.save(sale);
+        exchangeReplacementInventoryService.deductReplacementSale(savedSale);
+        return savedSale;
     }
 
     // ──────────────────────────────────────────────
@@ -444,8 +640,12 @@ public class SalesService {
         BigDecimal amountTendered = null;
         BigDecimal changeDue = null;
         if (sale.getPaymentMethod() == PaymentMethod.CASH) {
-            amountTendered = sale.getTotal();
-            changeDue = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            amountTendered = sale.getAmountTendered() != null
+                    ? sale.getAmountTendered()
+                    : sale.getTotal();
+            changeDue = sale.getChangeDue() != null
+                    ? sale.getChangeDue()
+                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
 
         return new SaleResponse(
@@ -458,10 +658,12 @@ public class SalesService {
                 sale.getSubtotal(),
                 sale.getDiscount(),
                 sale.getTotal(),
-                sale.getPaymentMethod() != null ? sale.getPaymentMethod().name() : "CASH",
+                sale.getPaymentMethod() != null
+                        ? sale.getPaymentMethod().name()
+                        : (sale.isExchangeReplacement() ? null : "CASH"),
                 amountTendered,
                 changeDue,
-                null,
+                sale.getPaymentReference(),
                 sale.getCreatedBy() != null ? sale.getCreatedBy().getId() : null,
                 sale.getCreatedBy() != null ? sale.getCreatedBy().getFullName() : null,
                 itemResponses
@@ -523,11 +725,24 @@ public class SalesService {
                 sale.getTotal()
         );
 
+        BigDecimal receiptAmountTendered = null;
+        BigDecimal receiptChangeDue = null;
+        if (sale.getPaymentMethod() == PaymentMethod.CASH) {
+            receiptAmountTendered = sale.getAmountTendered() != null
+                    ? sale.getAmountTendered()
+                    : sale.getTotal();
+            receiptChangeDue = sale.getChangeDue() != null
+                    ? sale.getChangeDue()
+                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+
         ReceiptResponse.ReceiptPayment payment = new ReceiptResponse.ReceiptPayment(
-                sale.getPaymentMethod() != null ? sale.getPaymentMethod().name() : "CASH",
-                sale.getTotal(),
-                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
-                null
+                sale.getPaymentMethod() != null
+                        ? sale.getPaymentMethod().name()
+                        : (sale.isExchangeReplacement() ? null : "CASH"),
+                receiptAmountTendered,
+                receiptChangeDue,
+                sale.getPaymentReference()
         );
 
         String footerNote = "Thank you for buying Bajaj Genuine Parts! Goods once sold can be exchanged within 7 days in original condition.";
@@ -654,7 +869,9 @@ public class SalesService {
                 sale != null ? sale.getSubtotal() : null,
                 sale != null ? sale.getDiscount() : null,
                 sale != null ? sale.getTotal() : null,
-                sale != null && sale.getPaymentMethod() != null ? sale.getPaymentMethod().name() : "CASH",
+                sale != null && sale.getPaymentMethod() != null
+                        ? sale.getPaymentMethod().name()
+                        : (sale != null && sale.isExchangeReplacement() ? null : "CASH"),
                 sale != null && sale.getCreatedBy() != null ? sale.getCreatedBy().getId() : null,
                 sale != null && sale.getCreatedBy() != null ? sale.getCreatedBy().getFullName() : null
         );

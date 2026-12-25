@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { formatPrice } from "../utils/currency.js";
+import { formatPaymentMethod } from "../utils/cartOperations.js";
 
 /**
  * Format ISO datetime string to user-friendly local date & time

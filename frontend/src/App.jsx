@@ -10,6 +10,9 @@ import SalesManagement from "./pages/SalesManagement";
 import POS from "./pages/POS";
 import SalesHistory from "./pages/SalesHistory";
 import Invoice from "./pages/Invoice";
+import CustomerManagement from "./pages/customers/CustomerManagement";
+import SalesReturns from "./pages/returns/SalesReturns";
+import ReturnDetails from "./pages/returns/ReturnDetails";
 
 import MainLayout from "./layouts/MainLayout";
 import ProtectedRoute from "./routes/ProtectedRoute";
@@ -40,6 +43,13 @@ function App() {
                             <Route path="/sales/pos" element={<POS />} />
                             <Route path="/sales/history" element={<SalesHistory />} />
                             <Route path="/sales/invoice/:id" element={<Invoice />} />
+
+                            {/* Customer Management */}
+                            <Route path="/customers" element={<CustomerManagement />} />
+
+                            {/* Sales Returns */}
+                            <Route path="/returns" element={<SalesReturns />} />
+                            <Route path="/returns/:id" element={<ReturnDetails />} />
                         </Route>
                     </Route>
                 </Routes>

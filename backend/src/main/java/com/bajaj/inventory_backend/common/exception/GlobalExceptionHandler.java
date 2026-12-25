@@ -15,6 +15,17 @@ import java.util.List;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(InsufficientStockException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInsufficientStock(
+            InsufficientStockException exception) {
+
+        ApiResponse<Void> response = ApiResponse.error(
+                exception.getMessage(), List.of()
+        );
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(
             IllegalArgumentException exception) {
@@ -80,6 +91,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DuplicateResourceException.class)
     public ResponseEntity<ApiResponse<Void>> handleDuplicate(
           DuplicateResourceException exception) {
+
+        ApiResponse<Void> response = ApiResponse.error(
+             exception.getMessage(), List.of()
+        );
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+    }
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> handleIdempotencyConflict(
+            IdempotencyConflictException exception) {
 
         ApiResponse<Void> response = ApiResponse.error(
              exception.getMessage(), List.of()

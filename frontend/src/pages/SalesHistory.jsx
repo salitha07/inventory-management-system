@@ -294,7 +294,9 @@ function SalesHistory() {
                   <td style={{ fontWeight: 600 }}>{formatPrice(sale.total)}</td>
                   <td>
                     <span className="payment-badge">
-                      {formatPaymentMethod(sale.paymentMethod)}
+                      {sale.paymentMethod
+                        ? formatPaymentMethod(sale.paymentMethod)
+                        : "No customer payment"}
                     </span>
                   </td>
                   <td>

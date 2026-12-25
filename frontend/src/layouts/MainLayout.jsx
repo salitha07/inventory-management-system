@@ -93,6 +93,25 @@ function MainLayout() {
                         Sales History
                     </NavLink>
 
+                    {/* Customer Management */}
+                    <NavLink
+                        to="/customers"
+                        className={({ isActive }) =>
+                            isActive ? "nav-link active" : "nav-link"
+                        }
+                    >
+                        <span>Customers</span>
+                    </NavLink>
+
+                    {/* Sales Returns */}
+                    <NavLink
+                        to="/returns"
+                        className={({ isActive }) =>
+                            isActive ? "nav-link active" : "nav-link"
+                        }
+                    >
+                        <span>Returns</span>
+                    </NavLink>
                 </nav>
 
                 {/* USER ROLE */}

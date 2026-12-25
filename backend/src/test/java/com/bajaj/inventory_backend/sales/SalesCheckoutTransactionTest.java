@@ -6,6 +6,7 @@ import com.bajaj.inventory_backend.entity.Role;
 import com.bajaj.inventory_backend.entity.RoleName;
 import com.bajaj.inventory_backend.entity.User;
 import com.bajaj.inventory_backend.inventory.entity.StockMovementType;
+import com.bajaj.inventory_backend.inventory.service.ExchangeReplacementInventoryService;
 import com.bajaj.inventory_backend.inventory.service.InventoryService;
 import com.bajaj.inventory_backend.product.dto.ProductPriceDetails;
 import com.bajaj.inventory_backend.product.service.ProductCatalogService;
@@ -56,6 +57,9 @@ class SalesCheckoutTransactionTest {
     private InventoryService inventoryService;
 
     @Mock
+    private ExchangeReplacementInventoryService exchangeReplacementInventoryService;
+
+    @Mock
     private ProductCatalogService productCatalogService;
 
     @Mock
@@ -71,7 +75,8 @@ class SalesCheckoutTransactionTest {
                 checkoutValidator,
                 inventoryService,
                 productCatalogService,
-                userRepository
+                userRepository,
+                exchangeReplacementInventoryService
         );
 
         Role cashierRole = new Role();
@@ -163,6 +168,7 @@ class SalesCheckoutTransactionTest {
         // Inventory deduction verification (Requirement 7)
         verify(inventoryService).deductStock(101L, 2, StockMovementType.SALE, 1042L);
         verify(inventoryService).deductStock(205L, 1, StockMovementType.SALE, 1042L);
+        verifyNoInteractions(exchangeReplacementInventoryService);
     }
 
     // ──────────────────────────────────────────────
