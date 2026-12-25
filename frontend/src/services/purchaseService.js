@@ -1,4 +1,5 @@
-import api from "./api";
+import api from "./api.js";
+import { runDashboardMutation } from "../utils/dashboardRefresh.js";
 
 const PURCHASE_URL = "/purchases";
 
@@ -38,32 +39,35 @@ const purchaseService = {
     },
 
     // Create a new draft purchase
-    createPurchase: async (purchaseData) => {
-        const response = await api.post(
-            PURCHASE_URL,
-            purchaseData
-        );
+    createPurchase: (purchaseData) =>
+        runDashboardMutation(async () => {
+            const response = await api.post(
+                PURCHASE_URL,
+                purchaseData
+            );
 
-        return response.data;
-    },
+            return response.data;
+        }),
 
     // Cancel an existing draft purchase
-    cancelPurchase: async (id) => {
-        const response = await api.post(
-            `${PURCHASE_URL}/${id}/cancel`
-        );
+    cancelPurchase: (id) =>
+        runDashboardMutation(async () => {
+            const response = await api.post(
+                `${PURCHASE_URL}/${id}/cancel`
+            );
 
-        return response.data;
-    },
+            return response.data;
+        }),
 
     // Receive a purchase and update inventory
-    receivePurchase: async (id) => {
-        const response = await api.post(
-            `${PURCHASE_URL}/${id}/receive`
-        );
+    receivePurchase: (id) =>
+        runDashboardMutation(async () => {
+            const response = await api.post(
+                `${PURCHASE_URL}/${id}/receive`
+            );
 
-        return response.data;
-    },
+            return response.data;
+        }),
 };
 
 export default purchaseService;

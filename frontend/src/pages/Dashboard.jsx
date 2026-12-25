@@ -7,6 +7,7 @@ import {
   getLowStockAlerts,
   getRecentActivity,
 } from "../services/dashboardService";
+import { subscribeToDashboardDataChanges } from "../utils/dashboardRefresh.js";
 
 const initialSummary = {
   todaySales: null,
@@ -84,6 +85,7 @@ function Dashboard() {
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [activityLoading, setActivityLoading] = useState(true);
   const [lowStockLoading, setLowStockLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [summaryError, setSummaryError] = useState("");
   const [activityError, setActivityError] = useState("");
@@ -91,84 +93,97 @@ function Dashboard() {
 
   useEffect(() => {
     let isMounted = true;
+    let requestId = 0;
+    let refreshTimer;
 
-    const loadDashboard = async () => {
-      // Load dashboard summary
-      try {
-        const data = await getDashboardSummary();
+    const loadDashboard = async (isRefresh = false) => {
+      const currentRequestId = ++requestId;
 
-        if (isMounted) {
-          setSummary({
-            ...initialSummary,
-            ...(data || {}),
-          });
-          setSummaryError("");
-        }
-      } catch (error) {
-        console.error("Dashboard summary error:", error);
-
-        if (isMounted) {
-          setSummaryError("Unable to load dashboard summary.");
-        }
-      } finally {
-        if (isMounted) {
-          setSummaryLoading(false);
-        }
+      if (isRefresh) {
+        setRefreshing(true);
       }
 
-      // Load combined recent activities
-      try {
-        const activities = await getRecentActivity();
+      setSummaryError("");
+      setActivityError("");
+      setLowStockError("");
 
-        if (isMounted) {
-          setRecentActivities(
-            Array.isArray(activities) ? activities : []
-          );
-          setActivityError("");
-        }
-      } catch (error) {
-        console.error("Recent activity error:", error);
+      const [summaryResult, activityResult, lowStockResult] =
+        await Promise.allSettled([
+          getDashboardSummary(),
+          getRecentActivity(),
+          getLowStockAlerts(),
+        ]);
 
-        if (isMounted) {
-          setActivityError("Unable to load recent activity.");
-        }
-      } finally {
-        if (isMounted) {
-          setActivityLoading(false);
-        }
+      if (!isMounted || currentRequestId !== requestId) {
+        return;
       }
 
-      // Load low-stock alerts
-      try {
-        const alerts = await getLowStockAlerts();
-
-        if (isMounted) {
-          setLowStockAlerts(Array.isArray(alerts) ? alerts : []);
-          setLowStockError("");
+      if (
+        summaryResult.status === "fulfilled"
+        && summaryResult.value
+        && typeof summaryResult.value === "object"
+        && !Array.isArray(summaryResult.value)
+      ) {
+        setSummary({
+          ...initialSummary,
+          ...summaryResult.value,
+        });
+      } else {
+        if (summaryResult.status === "rejected") {
+          console.error("Dashboard summary error:", summaryResult.reason);
         }
-      } catch (error) {
-        console.error("Low-stock alerts unavailable:", error);
-
-        if (isMounted) {
-          setLowStockAlerts([]);
-
-          setLowStockError(
-            error.response?.status === 503
-              ? "Inventory data is currently unavailable because the inventory migration is not active yet."
-              : "Unable to load low-stock alerts."
-          );
-        }
-      } finally {
-        if (isMounted) {
-          setLowStockLoading(false);
-        }
+        setSummaryError("Unable to load dashboard summary.");
       }
+
+      if (
+        activityResult.status === "fulfilled"
+        && Array.isArray(activityResult.value)
+      ) {
+        setRecentActivities(activityResult.value);
+      } else {
+        if (activityResult.status === "rejected") {
+          console.error("Recent activity error:", activityResult.reason);
+        }
+        setActivityError("Unable to load recent activity.");
+      }
+
+      if (
+        lowStockResult.status === "fulfilled"
+        && Array.isArray(lowStockResult.value)
+      ) {
+        setLowStockAlerts(lowStockResult.value);
+      } else {
+        if (lowStockResult.status === "rejected") {
+          console.error("Low-stock alerts unavailable:", lowStockResult.reason);
+        }
+        setLowStockError(
+          lowStockResult.status === "rejected"
+            && lowStockResult.reason?.response?.status === 503
+            ? "Inventory data is currently unavailable. Try again later."
+            : "Unable to load low-stock alerts."
+        );
+      }
+
+      setSummaryLoading(false);
+      setActivityLoading(false);
+      setLowStockLoading(false);
+      setRefreshing(false);
     };
+
+    const unsubscribe = subscribeToDashboardDataChanges(() => {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        loadDashboard(true);
+      }, 100);
+    });
 
     loadDashboard();
 
     return () => {
       isMounted = false;
+      requestId += 1;
+      window.clearTimeout(refreshTimer);
+      unsubscribe();
     };
   }, []);
 
@@ -374,7 +389,7 @@ function Dashboard() {
 
         <div className="dashboard-status">
           <span className="status-dot" />
-          Dashboard
+          {refreshing ? "Refreshing dashboard..." : "Dashboard"}
         </div>
       </div>
 

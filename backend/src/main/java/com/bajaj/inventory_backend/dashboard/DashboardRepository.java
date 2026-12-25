@@ -132,37 +132,43 @@ public class DashboardRepository {
                        amount,
                        activity_date
                 FROM (
-                    SELECT id,
-                           'SALE' AS activity_type,
-                           sale_number AS reference_number,
-                           'Sale status: ' || status AS description,
-                           total AS amount,
-                           sale_date::TIMESTAMPTZ AS activity_date
-                    FROM sales
+                    (SELECT id,
+                            'SALE' AS activity_type,
+                            sale_number AS reference_number,
+                            'Sale status: ' || status AS description,
+                            total AS amount,
+                            sale_date::TIMESTAMPTZ AS activity_date
+                     FROM sales
+                     ORDER BY sale_date DESC, id DESC
+                     LIMIT 10)
 
                     UNION ALL
 
-                    SELECT id,
-                           'PURCHASE' AS activity_type,
-                           purchase_number AS reference_number,
-                           'Purchase status: ' || status AS description,
-                           total AS amount,
-                           purchase_date::TIMESTAMPTZ AS activity_date
-                    FROM purchases
+                    (SELECT id,
+                            'PURCHASE' AS activity_type,
+                            purchase_number AS reference_number,
+                            'Purchase status: ' || status AS description,
+                            total AS amount,
+                            purchase_date::TIMESTAMPTZ AS activity_date
+                     FROM purchases
+                     ORDER BY purchase_date DESC, id DESC
+                     LIMIT 10)
 
                     UNION ALL
 
-                    SELECT id,
-                           'STOCK_MOVEMENT' AS activity_type,
-                           reference_type ||
-                               COALESCE(' #' || reference_id::TEXT, '')
-                               AS reference_number,
-                           movement_type || ': ' || reason AS description,
-                           NULL::NUMERIC AS amount,
-                           created_at::TIMESTAMPTZ AS activity_date
-                    FROM stock_movements
+                    (SELECT id,
+                            'STOCK_MOVEMENT' AS activity_type,
+                            reference_type ||
+                                COALESCE(' #' || reference_id::TEXT, '')
+                                AS reference_number,
+                            movement_type || ': ' || reason AS description,
+                            NULL::NUMERIC AS amount,
+                            created_at::TIMESTAMPTZ AS activity_date
+                     FROM stock_movements
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT 10)
                 ) activities
-                ORDER BY activity_date DESC, id DESC
+                ORDER BY activity_date DESC, id DESC, activity_type ASC
                 LIMIT 10
                 """;
 
