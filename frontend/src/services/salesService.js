@@ -1,4 +1,5 @@
-import api from "./api";
+import api from "./api.js";
+import { runDashboardMutation } from "../utils/dashboardRefresh.js";
 
 /**
  * Service for Point of Sale (POS) and Sales checkout operations.
@@ -18,10 +19,11 @@ import api from "./api";
  * @param {Array<{productId: number, quantity: number, unitSellingPrice?: number}>} checkoutData.items - Cart items
  * @returns {Promise<Object>} SaleResponse details (id, saleNumber, total, changeDue, etc.)
  */
-export const createSale = async (checkoutData) => {
-  const response = await api.post("/sales", checkoutData);
-  return response.data;
-};
+export const createSale = (checkoutData) =>
+  runDashboardMutation(async () => {
+    const response = await api.post("/sales", checkoutData);
+    return response.data;
+  });
 
 /**
  * Retrieves details of a specific sale invoice.

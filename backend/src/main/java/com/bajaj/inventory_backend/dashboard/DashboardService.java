@@ -1,12 +1,11 @@
+
 package com.bajaj.inventory_backend.dashboard;
 
 import com.bajaj.inventory_backend.dto.dashboard.DashboardSummaryResponse;
 import com.bajaj.inventory_backend.dto.dashboard.LowStockAlertResponse;
 import com.bajaj.inventory_backend.dto.dashboard.RecentActivityResponse;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -22,27 +21,35 @@ public class DashboardService {
 
     public DashboardSummaryResponse getDashboardSummary() {
 
-        BigDecimal todaySales = dashboardRepository.getTodaySales();
-        BigDecimal monthlySales = dashboardRepository.getMonthlySales();
-        long totalProducts = dashboardRepository.getTotalProducts();
+        BigDecimal todaySales =
+                dashboardRepository.getTodaySales();
+
+        BigDecimal monthlySales =
+                dashboardRepository.getMonthlySales();
+
+        BigDecimal purchaseSummary =
+                dashboardRepository.getPurchaseSummary();
+
+        long totalProducts =
+                dashboardRepository.getTotalProducts();
+
+        long lowStockCount =
+                dashboardRepository.getLowStockCount();
 
         return new DashboardSummaryResponse(
                 todaySales,
                 monthlySales,
-                null,
+                purchaseSummary,
                 totalProducts,
-                null
+                lowStockCount
         );
     }
 
     public List<LowStockAlertResponse> getLowStockProducts() {
-        throw new ResponseStatusException(
-                HttpStatus.SERVICE_UNAVAILABLE,
-                "Low-stock alerts are unavailable because the inventory migration is not active."
-        );
+        return dashboardRepository.getLowStockProducts();
     }
 
     public List<RecentActivityResponse> getRecentActivities() {
-        return dashboardRepository.getRecentSales();
+        return dashboardRepository.getRecentActivities();
     }
 }

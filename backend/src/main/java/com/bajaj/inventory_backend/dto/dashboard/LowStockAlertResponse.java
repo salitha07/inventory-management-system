@@ -8,19 +8,22 @@ public class LowStockAlertResponse {
     private String sku;
     private int currentQuantity;
     private int reorderLevel;
+    private String alertStatus;
 
     public LowStockAlertResponse(
             Long productId,
             String productName,
             String sku,
             int currentQuantity,
-            int reorderLevel) {
+            int reorderLevel,
+            String alertStatus) {
 
         this.productId = productId;
         this.productName = productName;
         this.sku = sku;
         this.currentQuantity = currentQuantity;
         this.reorderLevel = reorderLevel;
+        this.alertStatus = alertStatus;
     }
 
     public Long getProductId() {
@@ -41,5 +44,9 @@ public class LowStockAlertResponse {
 
     public int getReorderLevel() {
         return reorderLevel;
+    }
+
+    public String getAlertStatus() {
+        return alertStatus;
     }
 }
