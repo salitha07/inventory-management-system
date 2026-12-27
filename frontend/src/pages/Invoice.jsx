@@ -107,7 +107,7 @@ function Invoice() {
       discount: receipt.totals?.discount || 0,
       taxIncluded: receipt.totals?.taxIncluded,
       grandTotal: receipt.totals?.grandTotal,
-      paymentMethod: receipt.payment?.paymentMethod || "CASH",
+      paymentMethod: receipt.payment?.paymentMethod || null,
       amountTendered: receipt.payment?.amountTendered,
       changeDue: receipt.payment?.changeDue,
       paymentReference: receipt.payment?.reference,
@@ -144,7 +144,7 @@ function Invoice() {
       discount: sale.discount || 0,
       taxIncluded: taxIncluded,
       grandTotal: sale.total,
-      paymentMethod: sale.paymentMethod || "CASH",
+      paymentMethod: sale.paymentMethod || null,
       amountTendered: sale.amountTendered,
       changeDue: sale.changeDue,
       paymentReference: sale.paymentReference,
@@ -271,7 +271,11 @@ function Invoice() {
 
           <div className="invoice-meta-item">
             <span className="invoice-meta-label">Payment Instrument</span>
-            <span className="invoice-meta-val">{formatPaymentMethod(data.paymentMethod)}</span>
+            <span className="invoice-meta-val">
+              {data.paymentMethod
+                ? formatPaymentMethod(data.paymentMethod)
+                : "No customer payment"}
+            </span>
           </div>
 
           {data.paymentReference && (

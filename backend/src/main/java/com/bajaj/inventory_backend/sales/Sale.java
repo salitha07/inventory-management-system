@@ -47,8 +47,20 @@ public class Sale {
     private BigDecimal total;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "payment_method", nullable = false, length = 30)
+    @Column(name = "payment_method", nullable = true, length = 30)
     private PaymentMethod paymentMethod;
+
+    @Column(name = "is_exchange_replacement", nullable = false)
+    private boolean exchangeReplacement = false;
+
+    @Column(name = "amount_tendered", precision = 12, scale = 2)
+    private BigDecimal amountTendered;
+
+    @Column(name = "change_due", precision = 12, scale = 2)
+    private BigDecimal changeDue;
+
+    @Column(name = "payment_reference", length = 100)
+    private String paymentReference;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false)
@@ -182,6 +194,38 @@ public class Sale {
 
     public void setPaymentMethod(PaymentMethod paymentMethod) {
         this.paymentMethod = paymentMethod;
+    }
+
+    public boolean isExchangeReplacement() {
+        return exchangeReplacement;
+    }
+
+    public void setExchangeReplacement(boolean exchangeReplacement) {
+        this.exchangeReplacement = exchangeReplacement;
+    }
+
+    public BigDecimal getAmountTendered() {
+        return amountTendered;
+    }
+
+    public void setAmountTendered(BigDecimal amountTendered) {
+        this.amountTendered = amountTendered;
+    }
+
+    public BigDecimal getChangeDue() {
+        return changeDue;
+    }
+
+    public void setChangeDue(BigDecimal changeDue) {
+        this.changeDue = changeDue;
+    }
+
+    public String getPaymentReference() {
+        return paymentReference;
+    }
+
+    public void setPaymentReference(String paymentReference) {
+        this.paymentReference = paymentReference;
     }
 
     public User getCreatedBy() {
