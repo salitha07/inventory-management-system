@@ -21,7 +21,13 @@ const productService = {
     const response = await api.get(PRODUCT_URL, {
       params: { search: query, size: limit },
     });
-    return response.data;
+    const result = response.data;
+
+    if (!result?.success || !Array.isArray(result.data?.content)) {
+      throw new Error(result?.message || "Invalid product response");
+    }
+
+    return result.data.content;
   },
 
   // Create a new product
