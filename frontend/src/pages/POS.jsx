@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { searchProducts } from "../services/productService";
+import productService from "../services/productService";
 import { createSale } from "../services/salesService";
 import { useDebounce } from "../hooks/useDebounce";
 import { useCart } from "../hooks/useCart";
@@ -756,7 +756,7 @@ function POS() {
       setSearchError(null);
 
       try {
-        const data = await searchProducts(trimmed);
+        const data = await productService.searchProducts(trimmed);
         setSearchResults(Array.isArray(data) ? data : []);
       } catch (err) {
         setSearchError(

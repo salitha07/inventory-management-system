@@ -7,10 +7,12 @@ import com.bajaj.inventory_backend.repository.RoleRepository;
 import com.bajaj.inventory_backend.repository.UserRepository;
 
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 @Component
+@Profile("!dev")
 public class AdminBootstrapRunner implements CommandLineRunner {
 
     private final UserRepository userRepository;
