@@ -23,7 +23,7 @@ function Login() {
 
         try {
             const response = await api.post("/auth/login", {
-                email,
+                email: email.trim(),
                 password
             });
 

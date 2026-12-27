@@ -12,6 +12,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+
 @Service
 public class AuthService {
 
@@ -38,17 +40,18 @@ public class AuthService {
 
     @Transactional
     public AuthResponse login(LoginRequest request) {
+        String email = normalizeEmail(request.email());
 
         // Verify email and password
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
-                        request.email(),
+                        email,
                         request.password()
                 )
         );
 
         // Retrieve authenticated user
-        User user = userRepository.findByEmail(request.email())
+        User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() ->
                         new IllegalArgumentException("User not found"));
 
@@ -82,19 +85,24 @@ public class AuthService {
                 userResponse
         );
     }
+
     @Transactional(readOnly = true)
-public AuthenticatedUserResponse getCurrentUser(String email) {
+    public AuthenticatedUserResponse getCurrentUser(String email) {
 
-    User user = userRepository.findByEmail(email)
-            .orElseThrow(() ->
-                    new IllegalArgumentException("User not found"));
+        User user = userRepository.findByEmailIgnoreCase(normalizeEmail(email))
+                .orElseThrow(() ->
+                        new IllegalArgumentException("User not found"));
 
-    return new AuthenticatedUserResponse(
-            user.getId(),
-            user.getFullName(),
-            user.getEmail(),
-            user.getRole().getName().name(),
-            user.isActive()
-    );
-}
+        return new AuthenticatedUserResponse(
+                user.getId(),
+                user.getFullName(),
+                user.getEmail(),
+                user.getRole().getName().name(),
+                user.isActive()
+        );
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
 }
