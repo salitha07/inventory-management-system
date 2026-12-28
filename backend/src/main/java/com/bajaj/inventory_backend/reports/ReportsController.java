@@ -1,4 +1,3 @@
-
 package com.bajaj.inventory_backend.reports;
 
 import org.springframework.format.annotation.DateTimeFormat;
@@ -14,9 +13,13 @@ import java.time.LocalDate;
 public class ReportsController {
 
     private final SalesReportService salesReportService;
+    private final PurchaseReportService purchaseReportService;
 
-    public ReportsController(SalesReportService salesReportService) {
+    public ReportsController(
+            SalesReportService salesReportService,
+            PurchaseReportService purchaseReportService) {
         this.salesReportService = salesReportService;
+        this.purchaseReportService = purchaseReportService;
     }
 
     @GetMapping("/sales")
@@ -33,8 +36,17 @@ public class ReportsController {
     }
 
     @GetMapping("/purchases")
-    public String purchasesReport() {
-        return "Purchases report - implementation pending";
+    public PurchaseReportResponse purchasesReport(
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate fromDate,
+
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate toDate) {
+
+        return purchaseReportService.getPurchaseReport(
+                fromDate, toDate);
     }
 
     @GetMapping("/inventory")
