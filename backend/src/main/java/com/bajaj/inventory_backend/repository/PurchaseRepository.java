@@ -43,7 +43,7 @@ public interface PurchaseRepository
             @Param("toDate") LocalDate toDate
     );
 
-    // Purchase report summary
+    // Purchase report summary with optional supplier filter
     @Query("""
         SELECT
             COALESCE(SUM(p.total), 0) AS totalPurchases,
@@ -53,11 +53,13 @@ public interface PurchaseRepository
         WHERE p.status = :status
         AND p.purchaseDate >= :fromDate
         AND p.purchaseDate <= :toDate
+        AND (:supplierId IS NULL OR p.supplierId = :supplierId)
         """)
     PurchaseTotals getPurchaseTotals(
             @Param("status") PurchaseStatus status,
             @Param("fromDate") LocalDate fromDate,
-            @Param("toDate") LocalDate toDate
+            @Param("toDate") LocalDate toDate,
+            @Param("supplierId") Long supplierId
     );
 
     interface PurchaseTotals {

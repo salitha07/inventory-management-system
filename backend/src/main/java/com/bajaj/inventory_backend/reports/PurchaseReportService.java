@@ -1,7 +1,9 @@
+
 package com.bajaj.inventory_backend.reports;
 
 import com.bajaj.inventory_backend.purchase.PurchaseStatus;
 import com.bajaj.inventory_backend.repository.PurchaseRepository;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,9 +20,19 @@ public class PurchaseReportService {
         this.purchaseRepository = purchaseRepository;
     }
 
+    // Report for all suppliers
     public PurchaseReportResponse getPurchaseReport(
             LocalDate fromDate,
             LocalDate toDate) {
+
+        return getPurchaseReport(fromDate, toDate, null);
+    }
+
+    // Report for a selected supplier
+    public PurchaseReportResponse getPurchaseReport(
+            LocalDate fromDate,
+            LocalDate toDate,
+            Long supplierId) {
 
         if (fromDate == null || toDate == null) {
             throw new IllegalArgumentException(
@@ -35,7 +47,8 @@ public class PurchaseReportService {
         var totals = purchaseRepository.getPurchaseTotals(
                 PurchaseStatus.RECEIVED,
                 fromDate,
-                toDate
+                toDate,
+                supplierId
         );
 
         return new PurchaseReportResponse(
